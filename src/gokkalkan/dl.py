@@ -6,9 +6,9 @@ import numpy as np
 import torch
 from torch import nn
 
-from .fizik import artiklar, kayan_toplam, ust_ortalama, yon_duzeltmeli_artik
+from .fizik import TIPIK_HI, artiklar, kayan_toplam, olagan_gurultu, yon_duzeltmeli_artik
 from .ozellik import kanal_hedefi
-from .saldiri import rastgele, uygula
+from .saldiri import ERKEN_ORAN, rastgele, uygula
 from .ucus import HZ, Ucus
 
 AYGIT = "cuda" if torch.cuda.is_available() else "cpu"
@@ -25,10 +25,9 @@ def kanallar(u: Ucus) -> np.ndarray:
     r_kh, r_hi = artiklar(u)
     r_duz = yon_duzeltmeli_artik(u)[0]
     guc = np.hypot(*kayan_toplam(r_duz, int(HZ)).T)[:, None]
-    gecikmeli = np.vstack([np.zeros((int(10 * HZ), 1)), guc])[: len(guc)]
-    gurultu = np.sqrt(np.maximum(ust_ortalama(gecikmeli**2, 60.0), 0))
+    gurultu = olagan_gurultu(guc, TIPIK_HI[0])
     imu = np.where(u.gecerli[:, None], u.dv_imu, 0)
-    x = np.hstack([r_kh, r_hi, u.hiz, imu, r_duz, r_duz / (0.05 + gurultu)])
+    x = np.hstack([r_kh, r_hi, u.hiz, imu, r_duz, r_duz / gurultu])
     return np.clip(x / OLCEK, -20, 20).T.astype(np.float32)
 
 
@@ -77,7 +76,7 @@ class DerinAg:
         u = normal[rng.integers(len(normal))]
         tur = None
         if rng.random() < 0.75:  # zor olan tür daha sık gösterilir
-            s = rastgele(u, rng, "tutarli" if rng.random() < 0.65 else "konum")
+            s = rastgele(u, rng, "tutarli" if rng.random() < 0.65 else "konum", erken=ERKEN_ORAN)
             u, tur = uygula(u, s), s.tur
         y, w = (a.T for a in kanal_hedefi(u, tur))
         n, m = len(u), self.uzunluk

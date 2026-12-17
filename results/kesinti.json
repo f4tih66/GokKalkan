@@ -1,0 +1,25 @@
+{
+ "dogal_bosluk": {
+  "ucus": 42,
+  "doğrulanamıyor": 6,
+  "güvenli": 36
+ },
+ "yapay_3x0.2sn": {
+  "ucus": 199,
+  "güvenli": 181,
+  "ALARM": 3,
+  "doğrulanamıyor": 15
+ },
+ "yapay_3x1.0sn": {
+  "ucus": 199,
+  "doğrulanamıyor": 35,
+  "ALARM": 5,
+  "güvenli": 159
+ },
+ "yapay_3x3.0sn": {
+  "ucus": 199,
+  "doğrulanamıyor": 56,
+  "ALARM": 13,
+  "güvenli": 130
+ }
+}

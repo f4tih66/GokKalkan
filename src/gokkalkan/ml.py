@@ -6,8 +6,8 @@ import lightgbm as lgb
 import numpy as np
 
 from .fizik import KANALLAR
-from .ozellik import ADLAR, kanal_hedefi, ozellikler
-from .saldiri import rastgele, uygula
+from .ozellik import ADLAR, KANAL_SUTUN, kanal_hedefi, ozellikler
+from .saldiri import ERKEN_ORAN, rastgele, uygula
 from .ucus import Ucus
 
 
@@ -23,11 +23,13 @@ class GradyanArtirma:
         for j, tur in enumerate(KANALLAR):
             x, y, w = [], [], []
             for u in normal:
-                ornekler = [(u, None)] + [(uygula(u, rastgele(u, rng, tur)), tur) for _ in range(self.kopya)]
+                ornekler = [(u, None)] + [
+                    (uygula(u, rastgele(u, rng, tur, erken=ERKEN_ORAN)), tur) for _ in range(self.kopya)
+                ]
                 for v, t in ornekler:
                     e, a = (d[:, j] for d in kanal_hedefi(v, t))
                     sec = np.flatnonzero(a > 0)[rng.integers(0, 3) :: 3]  # komşu adımlar neredeyse aynı
-                    x.append(ozellikler(v)[sec])
+                    x.append(ozellikler(v)[sec][:, KANAL_SUTUN[tur]])
                     y.append(e[sec])
                     w.append(np.full(len(sec), float(self.kopya) if t is None else 1.0))
             model = lgb.LGBMClassifier(
@@ -43,7 +45,12 @@ class GradyanArtirma:
                 n_jobs=8,
                 verbose=-1,
             )
-            model.fit(np.vstack(x), np.concatenate(y), sample_weight=np.concatenate(w), feature_name=ADLAR)
+            model.fit(
+                np.vstack(x),
+                np.concatenate(y),
+                sample_weight=np.concatenate(w),
+                feature_name=[ADLAR[i] for i in KANAL_SUTUN[tur]],
+            )
             self.agaclar.append(model.booster_)
         return self
 
@@ -55,4 +62,9 @@ class GradyanArtirma:
         return self._tahmin(ozellikler(u)[-1:])
 
     def _tahmin(self, x: np.ndarray) -> np.ndarray:
-        return np.column_stack([a.predict(x, raw_score=True, num_threads=4) for a in self.agaclar])
+        return np.column_stack(
+            [
+                a.predict(x[:, KANAL_SUTUN[tur]], raw_score=True, num_threads=4)
+                for tur, a in zip(KANALLAR, self.agaclar, strict=True)
+            ]
+        )

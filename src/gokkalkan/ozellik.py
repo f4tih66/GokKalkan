@@ -11,8 +11,11 @@ import numpy as np
 from .fizik import (
     KANALLAR,
     PENCERELER_SN,
+    TIPIK_HI,
+    TIPIK_KH,
     artiklar,
     kayan_toplam,
+    olagan_gurultu,
     pencere_normlari,
     ust_ortalama,
     yon_duzeltmeli_artik,
@@ -31,12 +34,11 @@ def _adlar() -> list[str]:
 
 
 ADLAR = _adlar()
-
-
-def oran(buyukluk: np.ndarray, taban: float) -> np.ndarray:
-    """Büyüklüğü, aynı uçuşun en az 10 saniye önceki olağan düzeyine böler."""
-    g = np.vstack([np.zeros((int(10 * HZ), buyukluk.shape[1])), buyukluk])[: len(buyukluk)]
-    return buyukluk / (taban + np.sqrt(np.maximum(ust_ortalama(g**2, 60.0), 0)))
+# Kanal başına görülen özellikler. Konum-hız çelişkisi tek başına kanıttır; gürültülü bir IMU onu gölgelememeli.
+KANAL_SUTUN = {
+    "konum": [i for i, a in enumerate(ADLAR) if a.startswith("kh") or a in ("surat", "ivme", "donus")],
+    "tutarli": list(range(len(ADLAR))),
+}
 
 
 def ozellikler(u: Ucus) -> np.ndarray:
@@ -55,12 +57,12 @@ def ozellikler(u: Ucus) -> np.ndarray:
             pencere_normlari(r_hi),
             hi,
             duz,
-            oran(kh, 0.1),
-            oran(hi, 0.1),
-            oran(duz, 0.1),
+            kh / olagan_gurultu(kh, TIPIK_KH),
+            hi / olagan_gurultu(hi, TIPIK_HI),
+            duz / olagan_gurultu(duz, TIPIK_HI),
             cift,
-            np.sqrt(ust_ortalama((r_kh**2).sum(1, keepdims=True), 30.0)),
-            np.sqrt(ust_ortalama((r_hi**2).sum(1, keepdims=True), 30.0)),
+            olagan_gurultu(np.hypot(*r_kh.T)[:, None], 0.02),
+            olagan_gurultu(np.hypot(*r_hi.T)[:, None], 0.1),
             np.hypot(*u.hiz.T),
             ivme,
             yon[:, 0] * onceki[:, 1] - yon[:, 1] * onceki[:, 0],

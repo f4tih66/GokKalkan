@@ -4,40 +4,40 @@
  "esik": {
   "fizik": 0.7282346773843538,
   "oto": 0.9061226667474234,
-  "ml": 1.0,
+  "ml": 1.0000000000000002,
   "dl": 1.0000000000000002,
-  "hibrit": 1.0
+  "hibrit": 0.9999999999999999
  },
  "capraz": {
   "fizik": {
-   "adim_auroc": 0.7393653640244012,
-   "tespit": 0.22302904564315354,
-   "gecikme_ortanca_sn": 6.800000000000001,
-   "kayma_ortanca_m": 7.447001265438617
+   "adim_auroc": 0.7386745775796629,
+   "tespit": 0.22821576763485477,
+   "gecikme_ortanca_sn": 6.1,
+   "kayma_ortanca_m": 7.2253282877914025
   },
   "oto": {
-   "adim_auroc": 0.7099486861426301,
-   "tespit": 0.14315352697095435,
-   "gecikme_ortanca_sn": 5.300000000000001,
-   "kayma_ortanca_m": 9.756413428939775
+   "adim_auroc": 0.7174732939420319,
+   "tespit": 0.1441908713692946,
+   "gecikme_ortanca_sn": 5.6000000000000005,
+   "kayma_ortanca_m": 9.797665377701046
   },
   "ml": {
-   "adim_auroc": 0.8341541619803323,
-   "tespit": 0.5404564315352697,
-   "gecikme_ortanca_sn": 7.4,
-   "kayma_ortanca_m": 6.293471134217667
+   "adim_auroc": 0.7938188666463706,
+   "tespit": 0.5653526970954357,
+   "gecikme_ortanca_sn": 6.800000000000001,
+   "kayma_ortanca_m": 4.312771056625047
   },
   "dl": {
-   "adim_auroc": 0.8224028375088183,
-   "tespit": 0.5653526970954357,
+   "adim_auroc": 0.745541045540921,
+   "tespit": 0.508298755186722,
    "gecikme_ortanca_sn": 5.4,
-   "kayma_ortanca_m": 2.7142875396937405
+   "kayma_ortanca_m": 2.7436284882897786
   },
   "hibrit": {
-   "adim_auroc": 0.8392684639772248,
+   "adim_auroc": 0.7773803942049917,
    "tespit": 0.5622406639004149,
-   "gecikme_ortanca_sn": 5.2,
-   "kayma_ortanca_m": 2.5900413256302413
+   "gecikme_ortanca_sn": 6.800000000000001,
+   "kayma_ortanca_m": 3.8212455530482616
   }
  }
 }

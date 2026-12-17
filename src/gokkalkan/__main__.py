@@ -36,7 +36,9 @@ def main() -> int:
     sure, onceki, belirsiz = [], None, 0
     for k in range(len(u)):
         t0 = time.perf_counter()
-        durum = izleyici.ekle(u.t[k], u.konum[k], u.hiz[k], u.dv_imu[k], k == 0 or bool(u.gecerli[k]))
+        tam = k == 0 or bool(u.gecerli[k])
+        # Kayıttaki boşluklarda IMU'nun da eksik olup olmadığı bilinmez; eksik sayılır
+        durum = izleyici.ekle(u.t[k], u.konum[k], u.hiz[k], u.dv_imu[k] if tam else [np.nan] * 2, tam)
         sure.append(time.perf_counter() - t0)
         belirsiz += durum == DOGRULANAMIYOR
         if durum == ALARM:

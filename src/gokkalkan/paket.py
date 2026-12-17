@@ -27,6 +27,9 @@ GUVENLI, DOGRULANAMIYOR, ALARM = "güvenli", "doğrulanamıyor", "ALARM"
 YENIDEN_DOGRULAMA_SN = 10.0  # boşluktan sonra kesintisiz ve tutarlı geçmesi gereken süre
 EN_UZUN_BOSLUK_SN = 5.0  # daha uzun boşlukta IMU tahmini konumu doğrulamaya yetmez
 EN_BUYUK_SAPMA_M = 6.0  # kısa boşlukların tekinde ya da toplamında izin verilen en büyük konum sapması
+EN_BUYUK_IVME = 10.0  # [m/s²] yatay
+HIZ_GURULTUSU = 0.4  # [m/s] bundan küçük hız farkı sensör gürültüsünden ayırt edilemez
+HIZ_PAYI = 0.05  # [m/s²] boşluk uzadıkça IMU hatası için tanınan pay
 EN_BUYUK_HIZ_SAPMASI = 3.0  # [m/s] kısa boşluklardaki hız sapmalarının toplamı için sınır
 
 
@@ -76,6 +79,7 @@ class Izleyici:
       sapmalar toplanır; sık ve kısa kesintilerle azar azar kaydırma da yakalanır.
     - Uzun boşluktan sonra GPS kendi kendini doğrulayamaz: konumu_onayla() çağrılana kadar
       "doğrulanamıyor" sürer.
+    - Boşlukta kabul edilen hız farkı izlenir; yol açabileceği kayma sınırı aşarsa yeniden onay istenir.
     - Alarm açık kalır.
     """
 
@@ -88,19 +92,33 @@ class Izleyici:
         self.onay_gerekli = False
         self._son = None  # son güvenilir (t, konum, hız)
         self._tahmin = np.zeros((2, 2))  # son güvenilir ölçümden beri IMU ile ilerletilen konum ve hız farkı
+        self._imu_kayip = False  # son güvenilir ölçümden beri IMU verisi eksildi mi
         self._toplam_sapma = np.zeros((2, 2))  # kısa boşluklardaki konum ve hız sapmalarının toplamı
+        self._hiz_kaymasi = np.zeros(2)  # boşluklarda kabul edilen, açıklanamayan hız farkı
+        self._olasi_kayma = 0.0  # bu farkın o zamandan beri yol açmış olabileceği konum kayması [m]
         self._temiz = 0  # son boşluktan beri kesintisiz geçen adım
 
     def konumu_onayla(self) -> None:
         """Operatör ya da bağımsız bir konum kaynağı, uzun boşluktan sonra konumu doğruladığında çağrılır."""
         self.onay_gerekli = False
         self._temiz = 0
+        self._olasi_kayma = 0.0  # hız sapması sürüyorsa yeniden birikir ve yeniden onay ister
 
     def _bosluk_denetimi(self, t: float, konum: np.ndarray, hiz: np.ndarray) -> None:
         t0, konum0, hiz0 = self._son
         sure = t - t0
         sapma = konum - konum0 - hiz0 * sure - self._tahmin[0]
         hiz_sapma = hiz - hiz0 - self._tahmin[1]
+        if self._imu_kayip:
+            # Tanık yok: yalnızca bir çok rotorlunun yapamayacağı hareketler alarmdır
+            if np.hypot(*(hiz - hiz0)) > 1.5 + EN_BUYUK_IVME * sure or (
+                np.hypot(*(konum - konum0 - hiz0 * sure)) > 3.0 + 0.5 * EN_BUYUK_IVME * sure**2
+            ):
+                self._cal("GPS kesintiden sonra fiziksel olarak ulaşılamaz bir yerde ya da hızda döndü")
+            self.onay_gerekli |= sure > EN_UZUN_BOSLUK_SN
+            return
+        buyukluk = np.hypot(*hiz_sapma)
+        self._hiz_kaymasi += hiz_sapma * max(0.0, 1 - HIZ_PAYI * sure / max(buyukluk, 1e-9))
         if sure > EN_UZUN_BOSLUK_SN:
             # IMU hatası büyüdüğü için küçük sapma bir şey kanıtlamaz, ama büyük sapma hâlâ alarmdır
             self.onay_gerekli = True
@@ -118,10 +136,14 @@ class Izleyici:
             self._cal("GPS kesintiden sonra beklenmeyen bir yerde ya da hızda döndü")
 
     def ekle(self, t: float, konum, hiz, dv_imu, gecerli: bool) -> str:
-        """gecerli: bu ölçüm taze mi? Kesinti sırasında False verilir; ilk ölçüm için True olmalıdır."""
+        """gecerli: bu ölçüm taze mi? Kesinti sırasında False verilir; ilk ölçüm için True olmalıdır.
+
+        IMU da yoksa dv_imu için NaN verilir. Tehdit modelinde saldırgan IMU'yu kesemez.
+        """
         konum, hiz, dv = (np.asarray(x, dtype=float) for x in (konum, hiz, dv_imu))
         saglam = bool(gecerli) and bool(np.isfinite(np.r_[t, konum, hiz, dv]).all())
-        dv = dv if np.isfinite(dv).all() else np.zeros(2)
+        if not np.isfinite(dv).all():
+            dv, self._imu_kayip = np.zeros(2), True
         self._tahmin[0] += self._tahmin[1] * DT + 0.5 * dv * DT
         self._tahmin[1] += dv
 
@@ -132,6 +154,7 @@ class Izleyici:
                 self._temiz = 0
             self._son = (t, konum, hiz)
             self._tahmin = np.zeros((2, 2))
+            self._imu_kayip = False
             self._temiz += 1
         else:
             self._temiz = 0
@@ -140,6 +163,10 @@ class Izleyici:
             else:
                 konum, hiz = np.zeros(2), np.zeros(2)
         self.satir.append((t, *konum, *hiz, *dv, surekli, saglam))
+
+        self._olasi_kayma += max(0.0, np.hypot(*self._hiz_kaymasi) - HIZ_GURULTUSU) * DT
+        if self._olasi_kayma > EN_BUYUK_SAPMA_M:
+            self.onay_gerekli = True
 
         skor = self._skor()
         self.skorlar.append(skor)

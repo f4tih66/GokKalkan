@@ -50,6 +50,26 @@ def ust_ortalama(x: np.ndarray, sure_sn: float) -> np.ndarray:
     return lfilter([0, a], [1, a - 1], x, axis=0)
 
 
+# Olağan gerçek uçuşta, PENCERELER_SN uzunluğundaki artık toplamlarının tipik büyüklüğü
+TIPIK_KH = np.array([0.07, 0.1, 0.2, 0.3, 0.5, 0.8])
+TIPIK_HI = np.array([0.18, 0.27, 0.5, 0.9, 1.3, 1.8])
+ONSEL_AGIRLIK = 0.15
+
+
+def olagan_gurultu(buyukluk: np.ndarray, tipik: np.ndarray | float) -> np.ndarray:
+    """Her adım için, aynı uçuşun en az 10 saniye önceki olağan gürültüsü.
+
+    Uçuşun başında geçmiş yoktur; kestirim sıfırdan değil tipik değerden başlar. Yoksa ilk dakikada
+    sıradan gürültü bile olağanın katlarca üstünde görünür.
+    """
+    n, gecikme = len(buyukluk), int(10 * HZ)
+    agirlik = ust_ortalama(np.ones((n, 1)), 60.0)
+    guc = ust_ortalama(buyukluk**2, 60.0) + ONSEL_AGIRLIK * np.square(tipik)
+    g = np.sqrt(np.maximum(guc, 0) / (agirlik + ONSEL_AGIRLIK))
+    bas = np.broadcast_to(np.asarray(tipik, dtype=float), (gecikme, buyukluk.shape[1]))
+    return np.vstack([bas, g])[:n]
+
+
 def yon_duzeltmeli_artik(u: Ucus) -> tuple[np.ndarray, np.ndarray]:
     """(r, uyum). Pusula hatasını uçuş sırasında kestirip düzelterek hız-IMU artığını yeniden hesaplar.
 

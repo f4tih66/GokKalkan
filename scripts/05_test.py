@@ -2,6 +2,7 @@
 
 A) Kilitli test: eğitimde hiç görülmemiş araçların gerçek uçuşları + eklenen saldırılar.
 B) Dış test: başka bir ekibin simülasyonda, kapalı çevrimde uyguladığı orijinal saldırılar.
+   Planların "tani" yarısı ilk sürümün hatasını bulmakta kullanıldı; sonuç olarak "son" yarısı okunur.
 """
 
 import json
@@ -21,6 +22,7 @@ from gokkalkan.ucus import hepsini_yukle  # noqa: E402
 
 HIZLAR = (0.25, 0.5, 1.0, 2.0, 4.0)
 TEKRAR = 2
+TIPLER = ("Straight", "Curved", "Random")
 
 
 def ozet(satirlar: list[dict], rng) -> dict:
@@ -79,12 +81,16 @@ def main() -> None:
     sim_s = [paket.skorlar(u) for u in sim]
     for m in SIRA:
         bolum = {}
-        for tip in ("Straight", "Curved", "Random"):
-            cift = [(u, s[m]) for u, s in zip(sim, sim_s, strict=True) if u.kimlik.startswith(tip)]
+        for yari, tip in [("son", t) for t in TIPLER] + [("tani", "")]:
+            cift = [
+                (u, s[m])
+                for u, s in zip(sim, sim_s, strict=True)
+                if dg.tani_mi(u.grup) == (yari == "tani") and u.kimlik.startswith(tip)
+            ]
             nor = [(u, s) for u, s in cift if not u.saldiri.any()]
             sal = [(u, s) for u, s in cift if u.saldiri.any()]
             satirlar = [{"grup": u.grup, **dg.ucus_sonucu(u, s, paket.karar.esik[m])} for u, s in sal]
-            bolum[tip] = {
+            bolum[f"{yari} {tip}".strip()] = {
                 "tespit": ozet(satirlar, rng),
                 "yanlis_alarm": yanlis_alarm([u for u, _ in nor], [s for _, s in nor], paket.karar.esik[m], rng),
             }
@@ -99,7 +105,7 @@ def main() -> None:
             print(f"  {t:8s} AUROC {g['adim_auroc'][t]:.3f} tespit {g['tur'][t]['tespit']:.2f} | {hizlar}")
         for tip, b in sonuc["sim"][m].items():
             print(
-                f"  sim {tip:8s} tespit {b['tespit']['tespit']:.2f} erken {b['tespit']['erken']:.2f} "
+                f"  sim {tip:12s} tespit {b['tespit']['tespit']:.2f} erken {b['tespit']['erken']:.2f} "
                 f"gecikme {b['tespit']['gecikme_ortanca_sn']} yanlış alarm {b['yanlis_alarm']['oran']:.2f}"
             )
 

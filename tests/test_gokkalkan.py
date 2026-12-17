@@ -10,7 +10,7 @@ from gokkalkan.dl import TCN, DerinAg, Otokodlayici, kanallar
 from gokkalkan.fizik import FizikKurali, artiklar, kayan_toplam, yon_duzeltmeli_artik
 from gokkalkan.karar import KararKatmani
 from gokkalkan.ml import GradyanArtirma
-from gokkalkan.ozellik import ADLAR, hedef, kanal_hedefi, ozellikler
+from gokkalkan.ozellik import ADLAR, KANAL_SUTUN, hedef, kanal_hedefi, ozellikler
 from gokkalkan.ucus import DT, Ucus, en_buyuk_bosluk, enlem_boylam_metre, govdeden_dunyaya
 
 
@@ -118,6 +118,23 @@ def test_pusula_hatasi_ucus_sirasinda_duzeltilir():
     ham = np.hypot(*kayan_toplam(artiklar(bozuk)[1], 25)[900:].T).mean()
     duz = np.hypot(*kayan_toplam(yon_duzeltmeli_artik(bozuk)[0], 25)[900:].T).mean()
     assert duz < 0.35 * ham
+
+
+def test_gurultu_kestirimi_ucus_basinda_sismez():
+    """Saldırısız uçuşta oran özellikleri ilk saniyelerde de sonraki dakikalardaki gibi olmalı."""
+    sut = [i for i, a in enumerate(ADLAR) if "_oran_" in a]
+    x = np.stack([ozellikler(yapay(i, gurultu=3)) for i in range(12)])[:, :, sut]
+    assert np.percentile(x[:, 10:150], 95) < 2 * np.percentile(x[:, 400:], 95) + 1
+
+
+def test_konum_kanali_imu_ozelliklerini_gormez():
+    assert not any(ADLAR[i].startswith(("hi", "imu")) for i in KANAL_SUTUN["konum"])
+
+
+def test_egitim_saldirilari_erken_de_baslar():
+    u, rng = yapay(), np.random.default_rng(0)
+    b = np.array([sl.rastgele(u, rng, erken=sl.ERKEN_ORAN).baslangic for _ in range(400)])
+    assert 0.25 < (b < sl.ISINMA_SN).mean() < 0.45 and b.min() < 3
 
 
 # --- sızıntı ve kestirme yollar ---
@@ -332,6 +349,34 @@ def test_kesintide_sokulan_hiz_kaymasi_birikince_yakalanir(paket):
 def test_uzun_kesintiden_sonra_buyuk_sicrama_alarm_calar(paket):
     d = _izle(paket, yapay(5).kes(260), range(150, 190), kaydir=60.0)
     assert d[189] == pk.DOGRULANAMIYOR and d[190] == pk.ALARM
+
+
+@pytest.mark.parametrize("kesinti", [3, 40])
+def test_kesintide_kabul_edilen_hiz_farki_guvenli_kalamaz(paket, kesinti):
+    from dataclasses import replace
+
+    u, ek = yapay(6).kes(600), np.zeros(600)
+    ek[100 + kesinti :] = 0.95  # tek kesintide sokulan, tek başına alarm sınırının altında kalan hız
+    kayma = np.column_stack([np.cumsum(ek) * DT, np.zeros(600)])
+    v = replace(u, hiz=u.hiz + ek[:, None] * [1, 0], konum=u.konum + kayma)
+    iz, d = pk.Izleyici(paket), []
+    iz._skor = lambda: 0.0
+    for k in range(600):
+        if k == 200:
+            iz.konumu_onayla()
+        d.append(iz.ekle(v.t[k], v.konum[k], v.hiz[k], v.dv_imu[k], not 100 <= k < 100 + kesinti))
+    assert d[-1] != pk.GUVENLI
+
+
+def test_imu_da_yoksa_yalnizca_imkansiz_hareket_alarmdir(paket):
+    for sicrama, beklenen in ((3.0, pk.GUVENLI), (80.0, pk.ALARM)):
+        iz, u = pk.Izleyici(paket), yapay(5).kes(260)
+        iz._skor = lambda: 0.0
+        for k in range(260):
+            kesik = 150 <= k < 160
+            konum = u.konum[k] + (sicrama if k >= 160 else 0)
+            d = iz.ekle(u.t[k], konum, u.hiz[k], [np.nan] * 2 if kesik else u.dv_imu[k], not kesik)
+        assert d == beklenen
 
 
 def test_hesaplanamayan_skor_guvenli_sayilmaz(paket, monkeypatch):

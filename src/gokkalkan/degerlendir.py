@@ -62,3 +62,8 @@ def guven_araligi(deger: np.ndarray, grup: np.ndarray, rng: np.random.Generator,
     toplam, adet = np.bincount(kod, deger), np.bincount(kod)
     sec = rng.integers(0, len(adet), (n, len(adet)))
     return tuple(np.percentile(toplam[sec].sum(1) / adet[sec].sum(1), [2.5, 97.5]).tolist())
+
+
+def tani_mi(grup: str) -> bool:
+    """Simülasyon planlarının yarısı hata ayıklamaya ayrılır; diğer yarısı son dış testtir."""
+    return int(hashlib.sha256(("tani:" + grup).encode()).hexdigest(), 16) % 2 == 0

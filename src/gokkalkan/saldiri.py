@@ -16,7 +16,8 @@ import numpy as np
 from .ucus import DT, Ucus
 
 TURLER = ("konum", "tutarli")
-ISINMA_SN = 30.0  # saldırı bundan önce başlamaz
+ISINMA_SN = 30.0  # test saldırıları bundan önce başlamaz
+ERKEN_ORAN = 0.35
 KUYRUK_SN = 45.0  # saldırıdan sonra uçuşta en az bu kadar süre kalır
 
 
@@ -30,10 +31,22 @@ class Saldiri:
     yon: float  # [rad]
 
 
-def rastgele(u: Ucus, rng: np.random.Generator, tur: str | None = None, hiz: float | None = None) -> Saldiri:
+def rastgele(
+    u: Ucus,
+    rng: np.random.Generator,
+    tur: str | None = None,
+    hiz: float | None = None,
+    erken: float = 0.0,
+) -> Saldiri:
+    """erken: saldırının ilk 30 saniyede başlama olasılığı. Eğitimde kullanılır; sıfır olursa model
+    "uçuş yeni başladıysa saldırı yoktur" kestirmesini öğrenir."""
+    if erken and rng.random() < erken:
+        baslangic = rng.uniform(0.5, ISINMA_SN)
+    else:
+        baslangic = rng.uniform(ISINMA_SN, u.t[-1] - KUYRUK_SN)
     return Saldiri(
         tur=tur or str(rng.choice(TURLER)),
-        baslangic=float(rng.uniform(ISINMA_SN, u.t[-1] - KUYRUK_SN)),
+        baslangic=float(baslangic),
         hiz=float(np.exp(rng.uniform(np.log(0.2), np.log(5.0)))) if hiz is None else hiz,
         rampa=float(rng.uniform(0.2, 15.0)),
         hedef=float(rng.uniform(10, 60)),
