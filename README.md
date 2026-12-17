@@ -87,6 +87,8 @@ Yayınlanan simülasyon verisinde aynı model, yalnızca sınav biçimi değişt
   çalıştırıldı, ama hiçbir ayar ona bakılarak seçilmedi. İlk sürümün sonuçları: `results/test_v1.json`.
 - GPS kesintilerini denetleyen kural elle yazılmıştır. Uçuş başına üç yapay kesintide, kesinti süresine göre
   uçuşların %1,5-6,5'inde yanlış alarm verdi.
+  Kayıtlardaki doğal veri boşluklarında hiç yanlış alarm vermedi, ama boşluk içeren 42 uçuşun 34'ünü "doğrulanamıyor" durumunda
+  bıraktı: bu kayıtlarda IMU'nun da eksik olduğu varsayıldığı için kural dışarıdan onay istiyor.
 - Araştırma ve eğitim projesidir. Uçuş güvenliği için kullanılmaz ve otomatik karşı önlem almaz.
 
 ## Çalıştırma
