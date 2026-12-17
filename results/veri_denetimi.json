@@ -1,0 +1,22 @@
+{
+ "pencere": 88319,
+ "saldiri_orani": 0.5246662666017504,
+ "deney": {
+  "Ham sensörler, rastgele pencere bölme": {
+   "auroc": 0.9418161555951962,
+   "std": 0.0009280714544364422
+  },
+  "Ham sensörler, plan bazlı bölme": {
+   "auroc": 0.821598102061351,
+   "std": 0.07545446898964892
+  },
+  "Mutlak konum çıkarılmış, plan bazlı bölme": {
+   "auroc": 0.7953875200792141,
+   "std": 0.06908640652612255
+  },
+  "Yalnızca uçuş süresi (saat), plan bazlı bölme": {
+   "auroc": 0.6448372112461177,
+   "std": 0.0336389890014156
+  }
+ }
+}

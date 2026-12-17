@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gokkalkan"
+version = "0.1.0"
+description = "İHA'larda gizli GPS aldatma tespiti: fizik, makine öğrenmesi ve derin öğrenme"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Fatih Ulutürk" }]
+dependencies = ["numpy>=1.26", "pandas>=2.1", "scipy>=1.11", "scikit-learn>=1.4", "lightgbm>=4.3", "joblib>=1.3"]
+
+[project.optional-dependencies]
+dl = ["torch>=2.2"]
+veri = ["pyulog>=1.0", "gdown>=5.1", "requests>=2.31"]
+grafik = ["matplotlib>=3.8"]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 115
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
