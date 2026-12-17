@@ -25,7 +25,8 @@ SIRA = ("fizik", "oto", "ml", "dl", "hibrit")
 
 GUVENLI, DOGRULANAMIYOR, ALARM = "güvenli", "doğrulanamıyor", "ALARM"
 YENIDEN_DOGRULAMA_SN = 10.0  # boşluktan sonra kesintisiz ve tutarlı geçmesi gereken süre
-EN_UZUN_BOSLUK_SN = 10.0  # daha uzun boşlukta IMU tahmini konumu doğrulamaya yetmez
+EN_UZUN_BOSLUK_SN = 5.0  # daha uzun boşlukta IMU tahmini konumu doğrulamaya yetmez
+EN_BUYUK_SAPMA_M = 6.0  # tek boşlukta ya da bütün boşlukların toplamında izin verilen en büyük sapma
 
 
 @dataclass
@@ -68,8 +69,13 @@ def yukle(klasor: Path) -> Paket:
 class Izleyici:
     """Uçuş sırasında her 0,2 saniyede bir çağrılır ve GPS'in durumunu döndürür.
 
-    Şüphede güvenli demez: bozuk ölçüm, veri boşluğu ve hesaplanamayan skor "doğrulanamıyor" verir.
-    Boşluktan sonra GPS, IMU ile tahmin edilen yerden uzakta çıkarsa alarm çalar. Alarm açık kalır.
+    Şüphede güvenli demez:
+    - Bozuk ölçüm, veri boşluğu ve hesaplanamayan skor "doğrulanamıyor" verir.
+    - GPS, boşluktan sonra IMU ile tahmin edilen yerden uzakta çıkarsa alarm çalar. Boşluklardaki
+      sapmalar toplanır; sık ve kısa kesintilerle azar azar kaydırma da yakalanır.
+    - Uzun boşluktan sonra GPS kendi kendini doğrulayamaz: konumu_onayla() çağrılana kadar
+      "doğrulanamıyor" sürer.
+    - Alarm açık kalır.
     """
 
     def __init__(self, paket: Paket):
@@ -78,48 +84,56 @@ class Izleyici:
         self.skorlar: list[float] = []
         self.alarm = False
         self.neden = ""
-        self._son = None  # boşluktan önceki son güvenilir (konum, hız)
-        self._tahmin = np.zeros((2, 2))  # boşluk boyunca IMU ile ilerletilen konum ve hız farkı
-        self._bosluk = 0  # süren boşluğun adım sayısı
-        self._temiz = 0  # boşluktan beri kesintisiz geçen adım
+        self.onay_gerekli = False
+        self._son = None  # son güvenilir (t, konum, hız)
+        self._tahmin = np.zeros((2, 2))  # son güvenilir ölçümden beri IMU ile ilerletilen konum ve hız farkı
+        self._toplam_sapma = np.zeros(2)  # bütün boşluklardaki konum sapmalarının toplamı
+        self._temiz = 0  # son boşluktan beri kesintisiz geçen adım
 
-    def _bosluk_denetimi(self, konum: np.ndarray, hiz: np.ndarray) -> bool:
-        """GPS geri geldiğinde konum ve hız, IMU tahminiyle uyuşuyor mu?"""
-        sure = self._bosluk * DT
-        if self._son is None:
-            return True
-        konum_fark = np.hypot(*(konum - self._son[0] - self._son[1] * sure - self._tahmin[0]))
-        hiz_fark = np.hypot(*(hiz - self._son[1] - self._tahmin[1]))
-        return konum_fark <= 3.0 + 0.25 * sure**2 and hiz_fark <= 1.5 + 0.5 * sure
+    def konumu_onayla(self) -> None:
+        """Operatör ya da bağımsız bir konum kaynağı, uzun boşluktan sonra konumu doğruladığında çağrılır."""
+        self.onay_gerekli = False
+        self._temiz = 0
+
+    def _bosluk_denetimi(self, t: float, konum: np.ndarray, hiz: np.ndarray) -> None:
+        t0, konum0, hiz0 = self._son
+        sure = t - t0
+        if sure > EN_UZUN_BOSLUK_SN:
+            self.onay_gerekli = True
+            return
+        sapma = konum - konum0 - hiz0 * sure - self._tahmin[0]
+        hiz_sapma = np.hypot(*(hiz - hiz0 - self._tahmin[1]))
+        self._toplam_sapma += sapma
+        if (
+            np.hypot(*sapma) > min(1.5 + 0.5 * sure + 0.1 * sure**2, EN_BUYUK_SAPMA_M)
+            or hiz_sapma > 1.5 + 0.3 * sure
+            or np.hypot(*self._toplam_sapma) > EN_BUYUK_SAPMA_M
+        ):
+            self._cal("GPS kesintiden sonra beklenmeyen bir yerde döndü")
 
     def ekle(self, t: float, konum, hiz, dv_imu, gecerli: bool) -> str:
         """gecerli: bu ölçüm taze mi? Kesinti sırasında False verilir; ilk ölçüm için True olmalıdır."""
         konum, hiz, dv = (np.asarray(x, dtype=float) for x in (konum, hiz, dv_imu))
-        imu_var = bool(np.isfinite(dv).all())
-        dv = dv if imu_var else np.zeros(2)
-        saglam = bool(gecerli) and imu_var and bool(np.isfinite(np.r_[t, konum, hiz]).all())
+        saglam = bool(gecerli) and bool(np.isfinite(np.r_[t, konum, hiz, dv]).all())
+        dv = dv if np.isfinite(dv).all() else np.zeros(2)
+        self._tahmin[0] += self._tahmin[1] * DT + 0.5 * dv * DT
+        self._tahmin[1] += dv
 
+        surekli = saglam and bool(self.satir) and self.satir[-1][-1]
         if saglam:
-            if self._bosluk and not self._bosluk_denetimi(konum, hiz):
-                self._cal("GPS boşluktan sonra beklenmeyen bir yerde döndü")
-            if self._bosluk * DT > EN_UZUN_BOSLUK_SN:
-                self._temiz = -int(YENIDEN_DOGRULAMA_SN * HZ)
-            boslukta, self._bosluk = self._bosluk > 0, 0
-            self._tahmin[:] = 0
+            if self._son is not None and not surekli:
+                self._bosluk_denetimi(t, konum, hiz)
+                self._temiz = 0
+            self._son = (t, konum, hiz)
+            self._tahmin = np.zeros((2, 2))
             self._temiz += 1
         else:
-            boslukta = True
-            self._bosluk += 1
-            self._temiz = min(self._temiz, 0)
-            self._tahmin[0] += self._tahmin[1] * DT + 0.5 * dv * DT
-            self._tahmin[1] += dv
+            self._temiz = 0
             if self.satir:  # bozuk değer geçmişe karışmasın
                 konum, hiz = np.array(self.satir[-1][1:3]), np.array(self.satir[-1][3:5])
             else:
                 konum, hiz = np.zeros(2), np.zeros(2)
-        if saglam:
-            self._son = (konum, hiz)
-        self.satir.append((t, *konum, *hiz, *dv, saglam and not boslukta and bool(self.satir)))
+        self.satir.append((t, *konum, *hiz, *dv, surekli, saglam))
 
         skor = self._skor()
         self.skorlar.append(skor)
@@ -127,7 +141,7 @@ class Izleyici:
             self._cal("GPS, IMU ile uyuşmuyor")
         if self.alarm:
             return ALARM
-        if not saglam or self._temiz < YENIDEN_DOGRULAMA_SN * HZ or not np.isfinite(skor):
+        if self.onay_gerekli or self._temiz < YENIDEN_DOGRULAMA_SN * HZ or not np.isfinite(skor):
             return DOGRULANAMIYOR
         return GUVENLI
 

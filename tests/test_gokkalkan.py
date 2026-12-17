@@ -161,7 +161,7 @@ def test_modeller_gelecege_bakmaz(paket, model):
 
 
 def test_tcn_gradyani_gelecekten_gelmez():
-    x = torch.randn(1, 10, 400, requires_grad=True)
+    x = torch.randn(1, 12, 400, requires_grad=True)
     TCN().eval()(x)[0, :, 300].sum().backward()
     g = x.grad[0].abs().sum(0)
     assert g[301:].max() == 0 and g[300] > 0 and g[: 300 - 254].max() == 0
@@ -284,6 +284,37 @@ def test_bosluk_ve_bozuk_olcum_guvenli_sayilmaz(paket, deger):
     assert d[149] == pk.GUVENLI
     assert set(d[150:215]) == {pk.DOGRULANAMIYOR}  # boşluk + 10 saniyelik yeniden doğrulama
     assert d[-1] == pk.GUVENLI
+
+
+def test_sik_kisa_kesintilerle_azar_azar_kaydirma_yakalanir(paket):
+    from dataclasses import replace
+
+    u = yapay(6).kes(500)
+    kesik, kayma = set(range(60, 500, 55)), np.zeros(len(u))
+    for k in kesik:
+        kayma[k + 1 :] += 1.3  # her biri tek başına sınırın altında
+    d = _izle(paket, replace(u, konum=u.konum + kayma[:, None] * [1, 0]), kesik)
+    assert pk.ALARM in d and d[110] != pk.ALARM
+
+
+def test_tek_adimlik_kesinti_hizli_ucusta_yanlis_alarm_vermez(paket):
+    from dataclasses import replace
+
+    u = yapay(7).kes(300)
+    v = np.array([20.0, 5.0])
+    d = _izle(paket, replace(u, hiz=u.hiz + v, konum=u.konum + u.t[:, None] * v), {100, 180, 240})
+    assert pk.ALARM not in d
+
+
+def test_uzun_kesintiden_sonra_onay_gerekir(paket):
+    iz, u = pk.Izleyici(paket), yapay(8).kes(400)
+    iz._skor = lambda: 0.0
+    d = []
+    for k in range(400):
+        if k == 300:
+            iz.konumu_onayla()
+        d.append(iz.ekle(u.t[k], u.konum[k], u.hiz[k], u.dv_imu[k], not 100 <= k < 130))
+    assert set(d[100:300]) == {pk.DOGRULANAMIYOR} and d[-1] == pk.GUVENLI
 
 
 def test_hesaplanamayan_skor_guvenli_sayilmaz(paket, monkeypatch):

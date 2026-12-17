@@ -76,3 +76,16 @@ Veri indirme betiği, eğitim ve değerlendirme hattı, testler, CI, sonuç tabl
 halinde çalışan bir demo, literatür özeti, model kartı.
 
 ## Değişiklik günlüğü
+
+Kilitli test açılmadan önce, veri incelemesi ve geliştirme uçuşlarındaki denemelerle alınan kararlar:
+
+- **Eğitim verisi gerçek uçuşlar oldu.** Simülasyon verisindeki saldırı GPS hızını sahtelemiyor ve basit bir
+  tutarlılık kontrolüyle görülebiliyor. Daha zor olan, hızı da sahteleyen saldırı için gerçek PX4
+  kayıtlarına saldırı ekleyen bir üreteç yazıldı. Simülasyon verisi dış test olarak ayrıldı.
+- **CUSUM yerine çok ölçekli kayan pencereler** kullanıldı: gerçek IMU'nun yavaş eğilimi CUSUM'da birikiyor.
+- **İki kanallı karar.** Tek eşikte, hızı da sahteleyen saldırı neredeyse hiç yakalanmıyordu. Her saldırı
+  türü kendi yanlış alarm bütçesini aldı.
+- **Pusula düzeltmesi** eklendi. Pusulası hatalı uçuşlarda artığı küçültüyor, ancak toplam tespit oranında
+  ölçülebilir bir artış sağlamadı.
+- **Hibrit ağırlıkları:** konum kanalında ML ve DL ortalaması, hız kanalında yalnızca ML.
+- **"Doğrulanamıyor" durumu** eklendi: veri kesintisi güvenli sayılmaz.

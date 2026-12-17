@@ -32,7 +32,13 @@ class Kalibre:
 
 
 class KararKatmani:
-    """Model skorları (n, 2) -> ölçekli kanal skorları. Hibrit, ML ve DL'nin ölçekli ortalamasıdır."""
+    """Model skorları (n, 2) -> ölçekli kanal skorları.
+
+    Hibritin kanal ağırlıkları geliştirme uçuşlarında seçildi: "konum" kanalında ML ve DL'nin ortalaması,
+    "tutarli" kanalında yalnızca ML daha iyi sonuç verdi.
+    """
+
+    ML_AGIRLIK = np.array([0.5, 1.0])
 
     def fit(self, ham: dict[str, list[np.ndarray]]) -> KararKatmani:
         self.kal = {m: Kalibre().fit(s) for m, s in ham.items()}
@@ -45,7 +51,7 @@ class KararKatmani:
         return self
 
     def _ortalama(self, ml: np.ndarray, dl: np.ndarray) -> np.ndarray:
-        return 0.5 * (self.kal["ml"](ml) + self.kal["dl"](dl))
+        return self.ML_AGIRLIK * self.kal["ml"](ml) + (1 - self.ML_AGIRLIK) * self.kal["dl"](dl)
 
     def __call__(self, ham: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
         s = {m: self.kal[m](x) for m, x in ham.items()}

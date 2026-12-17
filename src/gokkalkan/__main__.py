@@ -1,4 +1,6 @@
-"""Kayıtlı bir uçuşu canlıymış gibi oynatır: python -m gokkalkan UCUS.npz --saldiri tutarli --hiz 1"""
+"""Kayıtlı bir uçuşu canlıymış gibi oynatır: python -m gokkalkan UCUS.npz --saldiri tutarli --hiz 1
+
+Çıkış kodu: 0 güvenli, 2 alarm, 3 uçuş doğrulanamadan bitti."""
 
 from __future__ import annotations
 
@@ -9,8 +11,9 @@ from pathlib import Path
 
 import numpy as np
 
-from .paket import ALARM, Izleyici, yukle
+from .paket import ALARM, DOGRULANAMIYOR, YENIDEN_DOGRULAMA_SN, Izleyici, yukle
 from .saldiri import TURLER, rastgele, uygula
+from .ucus import DT
 from .ucus import yukle as ucus_yukle
 
 
@@ -30,19 +33,24 @@ def main() -> int:
     if a.saldiri:
         u = uygula(u, rastgele(u, np.random.default_rng(a.tohum), a.saldiri, a.hiz))
         print(f"{u.t[np.argmax(u.saldiri)]:6.1f} sn  saldırı başlıyor ({a.saldiri}, {a.hiz} m/s)")
-    sure = []
+    sure, onceki, belirsiz = [], None, 0
     for k in range(len(u)):
         t0 = time.perf_counter()
-        durum = izleyici.ekle(u.t[k], u.konum[k], u.hiz[k], u.dv_imu[k], k == 0 or k == 0 or bool(u.gecerli[k]))
+        durum = izleyici.ekle(u.t[k], u.konum[k], u.hiz[k], u.dv_imu[k], k == 0 or bool(u.gecerli[k]))
         sure.append(time.perf_counter() - t0)
+        belirsiz += durum == DOGRULANAMIYOR
         if durum == ALARM:
             sapma = np.hypot(*u.kayma[k])
             print(f"{u.t[k]:6.1f} sn  ALARM: {izleyici.neden} (o ana kadarki sahte kayma {sapma:.1f} m)")
             break
+        if durum != onceki:
+            print(f"{u.t[k]:6.1f} sn  {durum}")
+        onceki = durum
     else:
-        print(f"{u.t[-1]:6.1f} sn  uçuş bitti, alarm yok")
-    print(f"adım başına işlem süresi: ortanca {np.median(sure) * 1e3:.1f} ms, en uzun {max(sure) * 1e3:.1f} ms")
-    return 0
+        print(f"{u.t[-1]:6.1f} sn  uçuş bitti, alarm yok, son durum: {durum}")
+    print(f"doğrulanamayan süre: {belirsiz * DT:.1f} sn (ilk {YENIDEN_DOGRULAMA_SN:.0f} sn her uçuşta böyledir)")
+    print(f"adım başına işlem: ortanca {np.median(sure) * 1e3:.1f} ms, en uzun {max(sure) * 1e3:.1f} ms")
+    return {ALARM: 2, DOGRULANAMIYOR: 3}.get(durum, 0)
 
 
 if __name__ == "__main__":

@@ -6,20 +6,29 @@ import numpy as np
 import torch
 from torch import nn
 
-from .fizik import artiklar, yon_duzeltmeli_artik
+from .fizik import artiklar, kayan_toplam, ust_ortalama, yon_duzeltmeli_artik
 from .ozellik import kanal_hedefi
 from .saldiri import rastgele, uygula
 from .ucus import HZ, Ucus
 
 AYGIT = "cuda" if torch.cuda.is_available() else "cpu"
 ALICI_ALAN = 255  # adım
-OLCEK = np.array([0.05, 0.05, 0.1, 0.1, 5.0, 5.0, 0.3, 0.3, 0.1, 0.1], dtype=np.float32)
+OLCEK = np.array([0.05, 0.05, 0.1, 0.1, 5.0, 5.0, 0.3, 0.3, 0.1, 0.1, 0.3, 0.3], dtype=np.float32)
 
 
 def kanallar(u: Ucus) -> np.ndarray:
-    """(10, n): iki artık, hız, IMU hız değişimi ve yön düzeltmeli artık. Aşırı değerler kırpılır."""
+    """(12, n): artıklar, hız, IMU hız değişimi, yön düzeltmeli artık ve onun gürültüye oranı.
+
+    Son çift, artığı uçuşun en az 10 saniye önceki olağan gürültüsüne böler: titreşimli bir İHA ile
+    temiz bir İHA ağa aynı ölçekte görünür. Aşırı değerler kırpılır.
+    """
     r_kh, r_hi = artiklar(u)
-    x = np.hstack([r_kh, r_hi, u.hiz, np.where(u.gecerli[:, None], u.dv_imu, 0), yon_duzeltmeli_artik(u)[0]])
+    r_duz = yon_duzeltmeli_artik(u)[0]
+    guc = np.hypot(*kayan_toplam(r_duz, int(HZ)).T)[:, None]
+    gecikmeli = np.vstack([np.zeros((int(10 * HZ), 1)), guc])[: len(guc)]
+    gurultu = np.sqrt(np.maximum(ust_ortalama(gecikmeli**2, 60.0), 0))
+    imu = np.where(u.gecerli[:, None], u.dv_imu, 0)
+    x = np.hstack([r_kh, r_hi, u.hiz, imu, r_duz, r_duz / (0.05 + gurultu)])
     return np.clip(x / OLCEK, -20, 20).T.astype(np.float32)
 
 
@@ -48,7 +57,7 @@ class NedenselBlok(nn.Module):
 class TCN(nn.Module):
     """Alıcı alan: 1 + 2 * (1 + 2 + ... + 64) = 255 adım, yaklaşık 51 saniye."""
 
-    def __init__(self, kanal: int = 10, k: int = 32, katman: int = 7, birak: float = 0.1):
+    def __init__(self, kanal: int = 12, k: int = 32, katman: int = 7, birak: float = 0.1):
         super().__init__()
         self.giris = nn.Conv1d(kanal, k, 1)
         self.bloklar = nn.Sequential(*[NedenselBlok(k, 2**i, birak) for i in range(katman)])
@@ -67,8 +76,8 @@ class DerinAg:
     def _ornek(self, normal: list[Ucus], rng: np.random.Generator):
         u = normal[rng.integers(len(normal))]
         tur = None
-        if rng.random() < 0.65:
-            s = rastgele(u, rng)
+        if rng.random() < 0.75:  # zor olan tür daha sık gösterilir
+            s = rastgele(u, rng, "tutarli" if rng.random() < 0.65 else "konum")
             u, tur = uygula(u, s), s.tur
         y, w = (a.T for a in kanal_hedefi(u, tur))
         n, m = len(u), self.uzunluk
