@@ -29,5 +29,5 @@ Otokodlayıcı ise saldırı örneği görmez: normal uçuşu öğrenir, ona ben
 
 - Model dosyaları pickle içermez; ağ ağırlıkları `weights_only=True` ile yüklenir.
 - Bozuk ölçüm, veri kesintisi ve hesaplanamayan skor güvenli sayılmaz.
-- 5 saniyeden uzun GPS kesintisinden ya da IMU'nun da eksik olduğu 1 saniyelik kesintiden sonra konumun dışarıdan onaylanması istenir (`Izleyici.konumu_onayla`).
+- 5 saniyeden uzun GPS kesintisinden ya da IMU'nun da eksik olduğu herhangi bir kesintiden sonra konumun ve hızın dışarıdan onaylanması istenir (`Izleyici.konumu_onayla`).
 - IMU'nun güvenilir olduğu varsayılır. Uçuş yazılımına giren bir saldırgana karşı koruma sağlamaz.

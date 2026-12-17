@@ -77,8 +77,8 @@ class Izleyici:
     - Bozuk ölçüm, veri boşluğu ve hesaplanamayan skor "doğrulanamıyor" verir.
     - GPS, boşluktan sonra IMU ile tahmin edilen yerden uzakta çıkarsa alarm çalar. Boşluklardaki
       sapmalar toplanır; sık ve kısa kesintilerle azar azar kaydırma da yakalanır.
-    - Uzun boşluktan sonra GPS kendi kendini doğrulayamaz: konumu_onayla() çağrılana kadar
-      "doğrulanamıyor" sürer.
+    - Uzun boşluktan ya da IMU'nun da eksik olduğu boşluktan sonra GPS kendi kendini doğrulayamaz:
+      konumu_onayla() çağrılana kadar "doğrulanamıyor" sürer.
     - Boşlukta kabul edilen hız farkı izlenir; yol açabileceği kayma sınırı aşarsa yeniden onay istenir.
     - Alarm açık kalır.
     """
@@ -99,7 +99,7 @@ class Izleyici:
         self._temiz = 0  # son boşluktan beri kesintisiz geçen adım
 
     def konumu_onayla(self) -> None:
-        """Operatör ya da bağımsız bir konum kaynağı, uzun boşluktan sonra konumu doğruladığında çağrılır."""
+        """Operatör ya da bağımsız bir kaynak GPS'in konumunu ve hızını doğruladığında çağrılır."""
         self.onay_gerekli = False
         self._temiz = 0
         self._olasi_kayma = 0.0  # hız sapması sürüyorsa yeniden birikir ve yeniden onay ister
@@ -115,8 +115,8 @@ class Izleyici:
                 np.hypot(*(konum - konum0 - hiz0 * sure)) > 3.0 + 0.5 * EN_BUYUK_IVME * sure**2
             ):
                 self._cal("GPS kesintiden sonra fiziksel olarak ulaşılamaz bir yerde ya da hızda döndü")
-            # Bu sürede fark edilmeden sınırdan fazla kaymış olabilirse konum dışarıdan onaylanmalı
-            self.onay_gerekli |= 0.5 * EN_BUYUK_IVME * sure**2 > EN_BUYUK_SAPMA_M
+            # Süre ne kadar kısa olursa olsun konum ve hız farkı denetlenemedi; dışarıdan onaylanmalı
+            self.onay_gerekli = True
             return
         buyukluk = np.hypot(*hiz_sapma)
         self._hiz_kaymasi += hiz_sapma * max(0.0, 1 - min(HIZ_PAYI * sure, 0.3) / max(buyukluk, 1e-9))

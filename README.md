@@ -86,9 +86,9 @@ Yayınlanan simülasyon verisinde aynı model, yalnızca sınav biçimi değişt
   yarısıyla arandı; yukarıdaki dış test sonuçları diğer yarıdandır. Kilitli gerçek uçuş testi iki sürümde de
   çalıştırıldı, ama hiçbir ayar ona bakılarak seçilmedi. İlk sürümün sonuçları: `results/test_v1.json`.
 - GPS kesintilerini denetleyen kural elle yazılmıştır. Uçuş başına üç yapay kesintide, kesinti süresine göre
-  uçuşların %1,5-6,5'inde yanlış alarm verdi.
-  Kayıtlardaki doğal veri boşluklarında hiç yanlış alarm vermedi, ama boşluk içeren 42 uçuşun 34'ünü "doğrulanamıyor" durumunda
-  bıraktı: bu kayıtlarda IMU'nun da eksik olduğu varsayıldığı için kural dışarıdan onay istiyor.
+  uçuşların %1,5-6,5'inde yanlış alarm verdi, %8-28'i de "doğrulanamıyor" durumunda bitti.
+- IMU verisi de kesilirse GPS'i denetleyecek tanık kalmaz; sistem dışarıdan onay ister. Kaydında doğal veri boşluğu
+  olan 42 geliştirme uçuşunun tümü bu yüzden "doğrulanamıyor" durumunda bitti (yanlış alarm yok).
 - Araştırma ve eğitim projesidir. Uçuş güvenliği için kullanılmaz ve otomatik karşı önlem almaz.
 
 ## Çalıştırma

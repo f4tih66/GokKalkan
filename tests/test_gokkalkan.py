@@ -368,8 +368,12 @@ def test_kesintide_kabul_edilen_hiz_farki_guvenli_kalamaz(paket, kesinti):
     assert d[-1] != pk.GUVENLI
 
 
-def test_imu_da_yoksa_yalnizca_imkansiz_hareket_alarmdir(paket):
-    for sure, sicrama, beklenen in ((3, 1.0, pk.GUVENLI), (10, 3.0, pk.DOGRULANAMIYOR), (10, 80.0, pk.ALARM)):
+def test_imu_da_yoksa_onay_istenir_imkansiz_hareket_alarmdir(paket):
+    for sure, sicrama, beklenen in (
+        (1, 1.0, pk.DOGRULANAMIYOR),
+        (4, 5.0, pk.DOGRULANAMIYOR),
+        (10, 80.0, pk.ALARM),
+    ):
         iz, u = pk.Izleyici(paket), yapay(5).kes(260)
         iz._skor = lambda: 0.0
         for k in range(260):
@@ -377,6 +381,12 @@ def test_imu_da_yoksa_yalnizca_imkansiz_hareket_alarmdir(paket):
             konum = u.konum[k] + (sicrama if k >= 150 + sure else 0)
             d = iz.ekle(u.t[k], konum, u.hiz[k], [np.nan] * 2 if kesik else u.dv_imu[k], not kesik)
         assert d == beklenen
+        if d == pk.DOGRULANAMIYOR:
+            iz.konumu_onayla()
+            v = yapay(5).kes(400)
+            for k in range(260, 400):
+                d = iz.ekle(v.t[k], v.konum[k] + sicrama, v.hiz[k], v.dv_imu[k], True)
+            assert d == pk.GUVENLI
 
 
 def test_hesaplanamayan_skor_guvenli_sayilmaz(paket, monkeypatch):
