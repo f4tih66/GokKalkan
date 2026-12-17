@@ -65,12 +65,12 @@ def main() -> None:
                 for _ in range(TEKRAR):
                     v = uygula(u, rastgele(u, rng, tur, hiz))
                     for m, s in paket.skorlar(v).items():
-                        satir[m, tur, hiz].append({"grup": u.grup, **dg.ucus_sonucu(v, s, paket.esik[m])})
+                        satir[m, tur, hiz].append({"grup": u.grup, **dg.ucus_sonucu(v, s, paket.karar.esik[m])})
                         uclu[m, tur].append((s, *hedef(v)))
     for m in SIRA:
         temiz = [(s[m], *hedef(u)) for u, s in zip(gercek, normal, strict=True)]
         sonuc["gercek"][m] = {
-            "yanlis_alarm": yanlis_alarm(gercek, [s[m] for s in normal], paket.esik[m], rng),
+            "yanlis_alarm": yanlis_alarm(gercek, [s[m] for s in normal], paket.karar.esik[m], rng),
             "adim_auroc": {t: dg.adim_auroc(uclu[m, t] + temiz) for t in TURLER},
             "tur": {t: ozet(sum((satir[m, t, h] for h in HIZLAR), []), rng) for t in TURLER},
             "tur_hiz": {t: {str(h): ozet(satir[m, t, h], rng) for h in HIZLAR} for t in TURLER},
@@ -83,10 +83,10 @@ def main() -> None:
             cift = [(u, s[m]) for u, s in zip(sim, sim_s, strict=True) if u.kimlik.startswith(tip)]
             nor = [(u, s) for u, s in cift if not u.saldiri.any()]
             sal = [(u, s) for u, s in cift if u.saldiri.any()]
-            satirlar = [{"grup": u.grup, **dg.ucus_sonucu(u, s, paket.esik[m])} for u, s in sal]
+            satirlar = [{"grup": u.grup, **dg.ucus_sonucu(u, s, paket.karar.esik[m])} for u, s in sal]
             bolum[tip] = {
                 "tespit": ozet(satirlar, rng),
-                "yanlis_alarm": yanlis_alarm([u for u, _ in nor], [s for _, s in nor], paket.esik[m], rng),
+                "yanlis_alarm": yanlis_alarm([u for u, _ in nor], [s for _, s in nor], paket.karar.esik[m], rng),
             }
         sonuc["sim"][m] = bolum
 

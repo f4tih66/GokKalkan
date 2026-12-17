@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .paket import Izleyici, yukle
+from .paket import ALARM, Izleyici, yukle
 from .saldiri import TURLER, rastgele, uygula
 from .ucus import yukle as ucus_yukle
 
@@ -33,11 +33,11 @@ def main() -> int:
     sure = []
     for k in range(len(u)):
         t0 = time.perf_counter()
-        alarm = izleyici.ekle(u.t[k], u.konum[k], u.hiz[k], u.dv_imu[k], bool(u.gecerli[k]))
+        durum = izleyici.ekle(u.t[k], u.konum[k], u.hiz[k], u.dv_imu[k], k == 0 or k == 0 or bool(u.gecerli[k]))
         sure.append(time.perf_counter() - t0)
-        if alarm:
+        if durum == ALARM:
             sapma = np.hypot(*u.kayma[k])
-            print(f"{u.t[k]:6.1f} sn  ALARM: GPS güvenilir değil (o ana kadarki sahte kayma {sapma:.1f} m)")
+            print(f"{u.t[k]:6.1f} sn  ALARM: {izleyici.neden} (o ana kadarki sahte kayma {sapma:.1f} m)")
             break
     else:
         print(f"{u.t[-1]:6.1f} sn  uçuş bitti, alarm yok")

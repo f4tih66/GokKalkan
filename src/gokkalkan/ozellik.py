@@ -8,7 +8,15 @@ from __future__ import annotations
 
 import numpy as np
 
-from .fizik import PENCERELER_SN, artiklar, kayan_toplam, pencere_normlari
+from .fizik import (
+    KANALLAR,
+    PENCERELER_SN,
+    artiklar,
+    kayan_toplam,
+    pencere_normlari,
+    ust_ortalama,
+    yon_duzeltmeli_artik,
+)
 from .ucus import DT, HZ, Ucus
 
 KUYRUK_ETIKET_SN = 10.0
@@ -16,21 +24,19 @@ EN_AZ_KAYMA_M = 0.5
 
 
 def _adlar() -> list[str]:
-    a = [f"{r}_{w}sn" for r in ("kh", "hi", "hi_egilimsiz") for w in PENCERELER_SN]
-    a += ["hi_cift_20sn", "kh_gurultu", "hi_gurultu", "surat", "ivme", "donus"]
+    a = [f"{r}_{w}sn" for r in ("kh", "hi", "hi_egilimsiz", "hi_duzeltilmis") for w in PENCERELER_SN]
+    a += [f"{r}_oran_{w}sn" for r in ("kh", "hi", "hi_duz") for w in PENCERELER_SN]
+    a += ["hi_cift_20sn", "kh_gurultu", "hi_gurultu", "surat", "ivme", "donus", "imu_uyum"]
     return a
 
 
 ADLAR = _adlar()
 
 
-def ust_ortalama(x: np.ndarray, sure_sn: float) -> np.ndarray:
-    """Üstel hareketli ortalama. k. değer yalnızca k'dan önceki örnekleri görür."""
-    a = DT / sure_sn
-    y = np.zeros_like(x)
-    for k in range(1, len(x)):
-        y[k] = y[k - 1] + a * (x[k - 1] - y[k - 1])
-    return y
+def oran(buyukluk: np.ndarray, taban: float) -> np.ndarray:
+    """Büyüklüğü, aynı uçuşun en az 10 saniye önceki olağan düzeyine böler."""
+    g = np.vstack([np.zeros((int(10 * HZ), buyukluk.shape[1])), buyukluk])[: len(buyukluk)]
+    return buyukluk / (taban + np.sqrt(np.maximum(ust_ortalama(g**2, 60.0), 0)))
 
 
 def ozellikler(u: Ucus) -> np.ndarray:
@@ -40,17 +46,25 @@ def ozellikler(u: Ucus) -> np.ndarray:
     ivme = np.hypot(*kayan_toplam(u.dv_imu, int(HZ)).T)
     yon = np.column_stack([u.hiz[:, 0], u.hiz[:, 1]]) / (np.hypot(*u.hiz.T)[:, None] + 0.5)
     onceki = yon[np.maximum(np.arange(len(u)) - int(HZ), 0)]
+    r_duz, uyum = yon_duzeltmeli_artik(u)
+    duz = pencere_normlari(r_duz)
+    kh, hi = pencere_normlari(r_kh), pencere_normlari(r_hi - egilim)
     return np.column_stack(
         [
-            pencere_normlari(r_kh),
+            kh,
             pencere_normlari(r_hi),
-            pencere_normlari(r_hi - egilim),
+            hi,
+            duz,
+            oran(kh, 0.1),
+            oran(hi, 0.1),
+            oran(duz, 0.1),
             cift,
             np.sqrt(ust_ortalama((r_kh**2).sum(1, keepdims=True), 30.0)),
             np.sqrt(ust_ortalama((r_hi**2).sum(1, keepdims=True), 30.0)),
             np.hypot(*u.hiz.T),
             ivme,
             yon[:, 0] * onceki[:, 1] - yon[:, 1] * onceki[:, 0],
+            uyum,
         ]
     ).astype(np.float32)
 
@@ -66,3 +80,14 @@ def hedef(u: Ucus) -> tuple[np.ndarray, np.ndarray]:
     if len(son):
         w[u.t > u.t[son[-1]] + KUYRUK_ETIKET_SN] = 0
     return y.astype(np.float32), w
+
+
+def kanal_hedefi(u: Ucus, tur: str | None) -> tuple[np.ndarray, np.ndarray]:
+    """(n, 2) etiket ve ağırlık. Bir türün saldırısı, diğer türün kanalında ne örnek ne karşı örnektir."""
+    y, w = hedef(u)
+    ky, kw = np.zeros((len(u), 2), np.float32), np.repeat(w[:, None], 2, axis=1)
+    if tur is not None:
+        j = KANALLAR.index(tur)
+        ky[:, j] = y
+        kw[u.saldiri, 1 - j] = 0
+    return ky, kw

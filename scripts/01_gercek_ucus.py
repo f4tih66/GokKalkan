@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+import uuid
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
@@ -12,21 +13,31 @@ KOK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(KOK / "src"))
 from gokkalkan import veri_px4  # noqa: E402
 
+KAYIT_URL = "https://cdn.logs.px4.io/{}.ulg"
 EN_BUYUK_BAYT = 40_000_000
 
 
 def isle(kayit: dict, ham: Path, cikti: Path) -> tuple[str, str]:
-    kimlik = kayit["log_id"]
+    try:  # dizin dışarıdan gelir: yalnızca geçerli UUID dosya adına ve adrese girebilir
+        kimlik = str(uuid.UUID(kayit["log_id"]))
+    except (ValueError, TypeError, AttributeError):
+        return repr(kayit.get("log_id")), "geçersiz kimlik"
     if (cikti / f"px4_{kimlik}.npz").exists():
         return kimlik, "tamam"
     yol = ham / f"{kimlik}.ulg"
     try:
-        with requests.get(kayit["download_url"], stream=True, timeout=60) as r:
+        with requests.get(KAYIT_URL.format(kimlik), stream=True, timeout=60, allow_redirects=False) as r:
             r.raise_for_status()
+            if r.status_code != 200:
+                return kimlik, f"hata: HTTP {r.status_code}"
             if int(r.headers.get("Content-Length", 0)) > EN_BUYUK_BAYT:
                 return kimlik, "dosya büyük"
+            toplam = 0
             with open(yol, "wb") as f:
                 for parca in r.iter_content(1 << 20):
+                    toplam += len(parca)
+                    if toplam > EN_BUYUK_BAYT:
+                        return kimlik, "dosya büyük"
                     f.write(parca)
         sonuc = veri_px4.donustur(yol, kimlik, kayit["vehicle_uuid"])
         if isinstance(sonuc, str):

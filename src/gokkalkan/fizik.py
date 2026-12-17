@@ -9,14 +9,20 @@ Yalnızca konumu kaydıran saldırgan r_kh'yi, hızı da tutarlı sahteleyen sal
 from __future__ import annotations
 
 import numpy as np
+from scipy.signal import lfilter
 
 from .ucus import DT, HZ, Ucus
 
 PENCERELER_SN = (1, 2, 5, 10, 20, 40)
+KANALLAR = ("konum", "tutarli")  # skor sütunları: hangi saldırı türünün izi
 
 
 def artiklar(u: Ucus) -> tuple[np.ndarray, np.ndarray]:
-    """(r_kh [m], r_hi [m/s]), ikisi de (n, 2). Boşluktan sonraki adımda 0."""
+    """(r_kh [m], r_hi [m/s]), ikisi de (n, 2).
+
+    Veri boşluğunda artık hesaplanamaz ve 0 yazılır. Bu "güvenli" demek değildir: boşluğu
+    paket.Izleyici ayrıca denetler ve GPS yeniden doğrulanana kadar güvenli durumu vermez.
+    """
     n = len(u)
     r_kh, r_hi = np.zeros((n, 2)), np.zeros((n, 2))
     r_kh[1:] = np.diff(u.konum, axis=0) - 0.5 * (u.hiz[1:] + u.hiz[:-1]) * DT
@@ -38,15 +44,42 @@ def pencere_normlari(r: np.ndarray) -> np.ndarray:
     return np.column_stack([np.hypot(*kayan_toplam(r, int(w * HZ)).T) for w in PENCERELER_SN])
 
 
+def ust_ortalama(x: np.ndarray, sure_sn: float) -> np.ndarray:
+    """Üstel hareketli ortalama. k. değer yalnızca k'dan önceki örnekleri görür."""
+    a = DT / sure_sn
+    return lfilter([0, a], [1, a - 1], x, axis=0)
+
+
+def yon_duzeltmeli_artik(u: Ucus) -> tuple[np.ndarray, np.ndarray]:
+    """(r, uyum). Pusula hatasını uçuş sırasında kestirip düzelterek hız-IMU artığını yeniden hesaplar.
+
+    Pusula yanlışsa IMU ivmesi yanlış yöne döner ve saldırı yokken de GPS ile uyuşmaz. Geçmişteki hız
+    değişimlerini en iyi eşleyen dönme ve ölçek (karmaşık kazanç) bu farkı giderir. uyum, iki
+    kaynağın geçmişteki korelasyonudur (0-1): düşükse IMU bu uçuşta iyi bir tanık değildir.
+    """
+    dv = np.diff(u.hiz, axis=0, prepend=u.hiz[:1])
+    g = np.where(u.gecerli, 1.0, 0.0)
+    ham_a, ham_b = (dv @ [1, 1j]) * g, (u.dv_imu @ [1, 1j]) * g
+    b = ham_b - ust_ortalama(ham_b, 60.0)
+    a1, b1 = (kayan_toplam(z[:, None], int(HZ))[:, 0] for z in (ham_a, b))
+    sure = 120.0
+    ab = ust_ortalama(a1 * b1.conj(), sure)
+    aa, bb = ust_ortalama(np.abs(a1) ** 2, sure), ust_ortalama(np.abs(b1) ** 2, sure)
+    on = 0.02  # önsel: kanıt birikene kadar düzeltme yapılmaz (kazanç 1)
+    r = ham_a - (ab + on) / (bb + on) * b
+    return np.column_stack([r.real, r.imag]), np.abs(ab) / np.sqrt(aa * bb + 1e-9)
+
+
 class FizikKurali:
     """Öğrenmesiz taban çizgisi: toplam artıkları normal uçuştaki yayılımlarına oranlar."""
 
     ad = "Fizik kuralı"
 
     def fit(self, normal: list[Ucus]) -> FizikKurali:
-        toplam = [np.hstack([pencere_normlari(r) for r in artiklar(u)]) for u in normal]
-        self.olcek_ = np.sqrt(np.mean(np.vstack(toplam) ** 2, axis=0)) + 1e-9
+        toplam = [np.stack([pencere_normlari(r) for r in artiklar(u)], axis=1) for u in normal]
+        self.olcek_ = np.sqrt(np.mean(np.concatenate(toplam) ** 2, axis=0)) + 1e-9  # (kanal, pencere)
         return self
 
     def skor(self, u: Ucus) -> np.ndarray:
-        return (np.hstack([pencere_normlari(r) for r in artiklar(u)]) / self.olcek_).max(axis=1)
+        toplam = np.stack([pencere_normlari(r) for r in artiklar(u)], axis=1)
+        return (toplam / self.olcek_).max(axis=2)

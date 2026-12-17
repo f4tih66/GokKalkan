@@ -6,19 +6,20 @@ import numpy as np
 import torch
 from torch import nn
 
-from .fizik import artiklar
-from .ozellik import hedef
+from .fizik import artiklar, yon_duzeltmeli_artik
+from .ozellik import kanal_hedefi
 from .saldiri import rastgele, uygula
 from .ucus import HZ, Ucus
 
 AYGIT = "cuda" if torch.cuda.is_available() else "cpu"
-OLCEK = np.array([0.05, 0.05, 0.1, 0.1, 5.0, 5.0, 0.3, 0.3], dtype=np.float32)
+ALICI_ALAN = 255  # adım
+OLCEK = np.array([0.05, 0.05, 0.1, 0.1, 5.0, 5.0, 0.3, 0.3, 0.1, 0.1], dtype=np.float32)
 
 
 def kanallar(u: Ucus) -> np.ndarray:
-    """(8, n): iki artık, hız ve IMU hız değişimi. Aşırı değerler kırpılır."""
+    """(10, n): iki artık, hız, IMU hız değişimi ve yön düzeltmeli artık. Aşırı değerler kırpılır."""
     r_kh, r_hi = artiklar(u)
-    x = np.hstack([r_kh, r_hi, u.hiz, np.where(u.gecerli[:, None], u.dv_imu, 0)])
+    x = np.hstack([r_kh, r_hi, u.hiz, np.where(u.gecerli[:, None], u.dv_imu, 0), yon_duzeltmeli_artik(u)[0]])
     return np.clip(x / OLCEK, -20, 20).T.astype(np.float32)
 
 
@@ -47,33 +48,35 @@ class NedenselBlok(nn.Module):
 class TCN(nn.Module):
     """Alıcı alan: 1 + 2 * (1 + 2 + ... + 64) = 255 adım, yaklaşık 51 saniye."""
 
-    def __init__(self, kanal: int = 8, k: int = 48, katman: int = 7, birak: float = 0.1):
+    def __init__(self, kanal: int = 10, k: int = 32, katman: int = 7, birak: float = 0.1):
         super().__init__()
         self.giris = nn.Conv1d(kanal, k, 1)
         self.bloklar = nn.Sequential(*[NedenselBlok(k, 2**i, birak) for i in range(katman)])
-        self.cikis = nn.Conv1d(k, 1, 1)
+        self.cikis = nn.Conv1d(k, 2, 1)
 
     def forward(self, x):
-        return self.cikis(torch.relu(self.bloklar(self.giris(x)))).squeeze(1)
+        return self.cikis(torch.relu(self.bloklar(self.giris(x))))
 
 
 class DerinAg:
     ad = "DL (TCN)"
 
-    def __init__(self, adim: int = 2500, yigin: int = 48, uzunluk: int = 600, tohum: int = 0):
+    def __init__(self, adim: int = 1500, yigin: int = 32, uzunluk: int = 450, tohum: int = 0):
         self.adim, self.yigin, self.uzunluk, self.tohum = adim, yigin, uzunluk, tohum
 
     def _ornek(self, normal: list[Ucus], rng: np.random.Generator):
         u = normal[rng.integers(len(normal))]
+        tur = None
         if rng.random() < 0.65:
-            u = uygula(u, rastgele(u, rng))
-        y, w = hedef(u)
+            s = rastgele(u, rng)
+            u, tur = uygula(u, s), s.tur
+        y, w = (a.T for a in kanal_hedefi(u, tur))
         n, m = len(u), self.uzunluk
         bas = int(rng.integers(0, max(n - m, 0) + 1))
         dilim = slice(bas, bas + m)
-        x, y, w = kanallar(u)[:, dilim], y[dilim], w[dilim]
+        x, y, w = kanallar(u)[:, dilim], y[:, dilim], w[:, dilim]
         ek = m - x.shape[1]
-        return np.pad(x, ((0, 0), (0, ek))), np.pad(y, (0, ek)), np.pad(w, (0, ek))
+        return np.pad(x, ((0, 0), (0, ek))), np.pad(y, ((0, 0), (0, ek))), np.pad(w, ((0, 0), (0, ek)))
 
     def fit(self, normal: list[Ucus]) -> DerinAg:
         torch.manual_seed(self.tohum)
@@ -100,8 +103,15 @@ class DerinAg:
 
     @torch.no_grad()
     def skor(self, u: Ucus) -> np.ndarray:
-        x = torch.from_numpy(kanallar(u)[None]).to(AYGIT)
-        return self.ag_(x)[0].cpu().numpy().astype(float)
+        return self._ileri(kanallar(u))
+
+    @torch.no_grad()
+    def son_skor(self, u: Ucus) -> np.ndarray:
+        """Yalnızca son adımın skoru, (1, 2). Ağ alıcı alanından eskisini zaten görmez."""
+        return self._ileri(kanallar(u)[:, -ALICI_ALAN:])[-1:]
+
+    def _ileri(self, x: np.ndarray) -> np.ndarray:
+        return self.ag_(torch.from_numpy(np.ascontiguousarray(x)[None]).to(AYGIT))[0].T.cpu().numpy().astype(float)
 
 
 class Otokodlayici:
@@ -147,4 +157,6 @@ class Otokodlayici:
     @torch.no_grad()
     def skor(self, u: Ucus) -> np.ndarray:
         x = torch.from_numpy(self._pencereler(u)).to(AYGIT)
-        return torch.log1p(((self.ag_(x) - x.flatten(1)) ** 2).mean(1)).cpu().numpy().astype(float)
+        hata = (self.ag_(x).view_as(x) - x) ** 2
+        kanal = torch.stack([hata[:, :2].mean((1, 2)), hata[:, 2:].mean((1, 2))], dim=1)
+        return torch.log1p(kanal).cpu().numpy().astype(float)

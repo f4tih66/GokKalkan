@@ -7,10 +7,10 @@ from gokkalkan import paket as pk
 from gokkalkan import saldiri as sl
 from gokkalkan import veri_px4, veri_sim
 from gokkalkan.dl import TCN, DerinAg, Otokodlayici, kanallar
-from gokkalkan.fizik import FizikKurali, artiklar, kayan_toplam
-from gokkalkan.hibrit import Hibrit
+from gokkalkan.fizik import FizikKurali, artiklar, kayan_toplam, yon_duzeltmeli_artik
+from gokkalkan.karar import KararKatmani
 from gokkalkan.ml import GradyanArtirma
-from gokkalkan.ozellik import ADLAR, hedef, ozellikler
+from gokkalkan.ozellik import ADLAR, hedef, kanal_hedefi, ozellikler
 from gokkalkan.ucus import DT, Ucus, en_buyuk_bosluk, enlem_boylam_metre, govdeden_dunyaya
 
 
@@ -45,10 +45,7 @@ def paket():
         "ml": GradyanArtirma(kopya=2).fit(normal),
         "dl": DerinAg(adim=4, yigin=4).fit(normal),
     }
-    s = {k: [x.skor(u) for u in normal] for k, x in m.items()}
-    h = Hibrit().fit(s["ml"], s["dl"])
-    s["hibrit"] = [h.birlestir(a, b) for a, b in zip(s["ml"], s["dl"], strict=True)]
-    return pk.Paket(m, h, {k: dg.esik_sec(v) for k, v in s.items()})
+    return pk.Paket(m, KararKatmani().fit({k: [x.skor(u) for u in normal] for k, x in m.items()}))
 
 
 # --- fizik ve saldırı ---
@@ -112,6 +109,17 @@ def test_rastgele_saldiri_ucusa_sigar():
         assert sl.ISINMA_SN <= s.baslangic <= u.t[-1] - sl.KUYRUK_SN
 
 
+def test_pusula_hatasi_ucus_sirasinda_duzeltilir():
+    from dataclasses import replace
+
+    u, a = yapay(n=1400), np.radians(40)
+    r = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+    bozuk = replace(u, dv_imu=u.dv_imu @ r.T)
+    ham = np.hypot(*kayan_toplam(artiklar(bozuk)[1], 25)[900:].T).mean()
+    duz = np.hypot(*kayan_toplam(yon_duzeltmeli_artik(bozuk)[0], 25)[900:].T).mean()
+    assert duz < 0.35 * ham
+
+
 # --- sızıntı ve kestirme yollar ---
 
 
@@ -153,8 +161,8 @@ def test_modeller_gelecege_bakmaz(paket, model):
 
 
 def test_tcn_gradyani_gelecekten_gelmez():
-    x = torch.randn(1, 8, 400, requires_grad=True)
-    TCN().eval()(x)[0, 300].backward()
+    x = torch.randn(1, 10, 400, requires_grad=True)
+    TCN().eval()(x)[0, :, 300].sum().backward()
     g = x.grad[0].abs().sum(0)
     assert g[301:].max() == 0 and g[300] > 0 and g[: 300 - 254].max() == 0
 
@@ -237,14 +245,62 @@ def test_kaydet_yukle_ayni_skoru_verir(paket, tmp_path):
     yeni, u = pk.yukle(tmp_path), yapay(3)
     for m, s in paket.skorlar(u).items():
         np.testing.assert_allclose(yeni.skorlar(u)[m], s, atol=1e-5)
-    assert yeni.esik == paket.esik
+    assert yeni.karar.esik == paket.karar.esik
 
 
 def test_canli_izleme_toplu_hesapla_ayni(paket):
     u = sl.uygula(yapay(4), sl.Saldiri("konum", **SALDIRI)).kes(320)
     iz = pk.Izleyici(paket)
-    alarm = [iz.ekle(u.t[k], u.konum[k], u.hiz[k], u.dv_imu[k], bool(u.gecerli[k])) for k in range(len(u))]
-    toplu = paket.hibrit_skor(u)
+    durum = [iz.ekle(u.t[k], u.konum[k], u.hiz[k], u.dv_imu[k], True) for k in range(len(u))]
+    toplu = paket.skorlar(u)["hibrit"]
     np.testing.assert_allclose(iz.skorlar, toplu, atol=1e-3)
-    ilk = dg.ilk_alarm(toplu, paket.esik["hibrit"])
-    assert (alarm.index(True) if any(alarm) else None) == ilk
+    ilk = dg.ilk_alarm(toplu, paket.karar.esik["hibrit"])
+    assert (durum.index(pk.ALARM) if pk.ALARM in durum else None) == ilk
+
+
+def _izle(paket, u, bozuk=(), kaydir=0.0, deger=None):
+    """bozuk adımlarda GPS'i keser (ya da deger yazar), sonrasında konumu kaydırır."""
+    iz = pk.Izleyici(paket)
+    paket.karar.esik["hibrit"], eski = np.inf, paket.karar.esik["hibrit"]  # yalnızca boşluk denetimini sına
+    durum = []
+    for k in range(len(u)):
+        konum = u.konum[k] + (kaydir if len(bozuk) and k > max(bozuk) else 0)
+        if k in bozuk and deger is not None:
+            konum = np.full(2, deger)
+        durum.append(iz.ekle(u.t[k], konum, u.hiz[k], u.dv_imu[k], k not in bozuk or deger is not None))
+    paket.karar.esik["hibrit"] = eski
+    return durum
+
+
+def test_bosluktan_sonra_kayan_konum_alarm_calar(paket):
+    bozuk = range(150, 170)
+    d = _izle(paket, yapay(5).kes(260), bozuk, kaydir=25.0)
+    assert pk.ALARM not in d[:170] and d[170] == pk.ALARM and d[-1] == pk.ALARM
+
+
+@pytest.mark.parametrize("deger", [None, np.nan, np.inf])
+def test_bosluk_ve_bozuk_olcum_guvenli_sayilmaz(paket, deger):
+    d = _izle(paket, yapay(5).kes(260), range(150, 170), deger=deger)
+    assert d[149] == pk.GUVENLI
+    assert set(d[150:215]) == {pk.DOGRULANAMIYOR}  # boşluk + 10 saniyelik yeniden doğrulama
+    assert d[-1] == pk.GUVENLI
+
+
+def test_hesaplanamayan_skor_guvenli_sayilmaz(paket, monkeypatch):
+    monkeypatch.setattr(pk.Izleyici, "_skor", lambda self: float("nan"))
+    assert pk.GUVENLI not in _izle(paket, yapay(5).kes(120))
+
+
+def test_kanal_hedefi_turleri_ayirir():
+    v = sl.uygula(yapay(), sl.Saldiri("tutarli", **SALDIRI))
+    y, w = kanal_hedefi(v, "tutarli")
+    assert y[:, 1].any() and not y[:, 0].any() and not w[v.saldiri, 0].any()
+
+
+def test_kanallar_kendi_butcesiyle_olceklenir(paket):
+    """Bir kanalın çok büyük değerleri diğer kanalın eşiğini yükseltmemeli."""
+    rng = np.random.default_rng(0)
+    ham = [np.abs(rng.standard_normal((300, 2))) * [1, 1000] for _ in range(100)]
+    k = KararKatmani().fit({"ml": ham, "dl": ham})
+    s = k({"ml": np.tile([20.0, 0.0], (10, 1))})["ml"].max(axis=1)
+    assert dg.ilk_alarm(s, k.esik["ml"]) is not None

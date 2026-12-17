@@ -17,7 +17,7 @@ sys.path.insert(0, str(KOK / "src"))
 from gokkalkan import degerlendir as dg  # noqa: E402
 from gokkalkan.dl import DerinAg, Otokodlayici  # noqa: E402
 from gokkalkan.fizik import FizikKurali  # noqa: E402
-from gokkalkan.hibrit import Hibrit  # noqa: E402
+from gokkalkan.karar import KararKatmani  # noqa: E402
 from gokkalkan.ml import GradyanArtirma  # noqa: E402
 from gokkalkan.ozellik import hedef  # noqa: E402
 from gokkalkan.paket import Paket  # noqa: E402
@@ -50,15 +50,14 @@ def main() -> None:
                 saldiri_s[m][i] = [model.skor(v) for v in saldirili[i]]
             print(f"kat {kat} {m:6s} {time.time() - t0:.0f} sn", flush=True)
 
-    hibrit = Hibrit().fit(normal_s["ml"], normal_s["dl"])
-    normal_s["hibrit"] = [hibrit.birlestir(x, y) for x, y in zip(normal_s["ml"], normal_s["dl"], strict=True)]
-    saldiri_s["hibrit"] = [
-        [hibrit.birlestir(x, y) for x, y in zip(p, q, strict=True)]
-        for p, q in zip(saldiri_s["ml"], saldiri_s["dl"], strict=True)
-    ]
-    esik, rapor = {}, {}
-    for m in normal_s:
-        esik[m] = dg.esik_sec(normal_s[m])
+    karar = KararKatmani().fit(normal_s)
+    n = len(ucus)
+    normal_k = [karar({m: normal_s[m][i] for m in URETICILER}) for i in range(n)]
+    saldiri_k = [[karar({m: saldiri_s[m][i][j] for m in URETICILER}) for j in range(4)] for i in range(n)]
+    esik, rapor = karar.esik, {}
+    for m in esik:
+        normal_s[m] = [k[m].max(axis=1) for k in normal_k]
+        saldiri_s[m] = [[k[m].max(axis=1) for k in d] for d in saldiri_k]
         r = [
             dg.ucus_sonucu(v, s, esik[m])
             for i, v4 in enumerate(saldirili)
@@ -77,7 +76,7 @@ def main() -> None:
     if a.hizli:
         return
     modeller = {m: uret().fit(ucus) for m, uret in URETICILER.items()}
-    Paket(modeller, hibrit, esik).kaydet(KOK / "models")
+    Paket(modeller, karar).kaydet(KOK / "models")
     (KOK / "results/gelistirme.json").write_text(
         json.dumps({"ucus": len(ucus), "arac": len(set(grup)), "esik": esik, "capraz": rapor}, indent=1),
         encoding="utf-8",
