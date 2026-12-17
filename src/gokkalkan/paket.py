@@ -26,7 +26,8 @@ SIRA = ("fizik", "oto", "ml", "dl", "hibrit")
 GUVENLI, DOGRULANAMIYOR, ALARM = "güvenli", "doğrulanamıyor", "ALARM"
 YENIDEN_DOGRULAMA_SN = 10.0  # boşluktan sonra kesintisiz ve tutarlı geçmesi gereken süre
 EN_UZUN_BOSLUK_SN = 5.0  # daha uzun boşlukta IMU tahmini konumu doğrulamaya yetmez
-EN_BUYUK_SAPMA_M = 6.0  # tek boşlukta ya da bütün boşlukların toplamında izin verilen en büyük sapma
+EN_BUYUK_SAPMA_M = 6.0  # kısa boşlukların tekinde ya da toplamında izin verilen en büyük konum sapması
+EN_BUYUK_HIZ_SAPMASI = 3.0  # [m/s] kısa boşluklardaki hız sapmalarının toplamı için sınır
 
 
 @dataclass
@@ -87,7 +88,7 @@ class Izleyici:
         self.onay_gerekli = False
         self._son = None  # son güvenilir (t, konum, hız)
         self._tahmin = np.zeros((2, 2))  # son güvenilir ölçümden beri IMU ile ilerletilen konum ve hız farkı
-        self._toplam_sapma = np.zeros(2)  # bütün boşluklardaki konum sapmalarının toplamı
+        self._toplam_sapma = np.zeros((2, 2))  # kısa boşluklardaki konum ve hız sapmalarının toplamı
         self._temiz = 0  # son boşluktan beri kesintisiz geçen adım
 
     def konumu_onayla(self) -> None:
@@ -98,18 +99,23 @@ class Izleyici:
     def _bosluk_denetimi(self, t: float, konum: np.ndarray, hiz: np.ndarray) -> None:
         t0, konum0, hiz0 = self._son
         sure = t - t0
-        if sure > EN_UZUN_BOSLUK_SN:
-            self.onay_gerekli = True
-            return
         sapma = konum - konum0 - hiz0 * sure - self._tahmin[0]
-        hiz_sapma = np.hypot(*(hiz - hiz0 - self._tahmin[1]))
-        self._toplam_sapma += sapma
-        if (
-            np.hypot(*sapma) > min(1.5 + 0.5 * sure + 0.1 * sure**2, EN_BUYUK_SAPMA_M)
-            or hiz_sapma > 1.5 + 0.3 * sure
-            or np.hypot(*self._toplam_sapma) > EN_BUYUK_SAPMA_M
-        ):
-            self._cal("GPS kesintiden sonra beklenmeyen bir yerde döndü")
+        hiz_sapma = hiz - hiz0 - self._tahmin[1]
+        if sure > EN_UZUN_BOSLUK_SN:
+            # IMU hatası büyüdüğü için küçük sapma bir şey kanıtlamaz, ama büyük sapma hâlâ alarmdır
+            self.onay_gerekli = True
+            asildi = np.hypot(*sapma) > 3.0 + 0.25 * sure**2 or np.hypot(*hiz_sapma) > 1.5 + 0.5 * sure
+        else:
+            self._toplam_sapma += [sapma, hiz_sapma]
+            konum_toplam, hiz_toplam = np.hypot(*self._toplam_sapma.T)
+            asildi = (
+                np.hypot(*sapma) > min(1.5 + 0.5 * sure + 0.1 * sure**2, EN_BUYUK_SAPMA_M)
+                or np.hypot(*hiz_sapma) > 1.0 + 0.3 * sure
+                or konum_toplam > EN_BUYUK_SAPMA_M
+                or hiz_toplam > EN_BUYUK_HIZ_SAPMASI
+            )
+        if asildi:
+            self._cal("GPS kesintiden sonra beklenmeyen bir yerde ya da hızda döndü")
 
     def ekle(self, t: float, konum, hiz, dv_imu, gecerli: bool) -> str:
         """gecerli: bu ölçüm taze mi? Kesinti sırasında False verilir; ilk ölçüm için True olmalıdır."""

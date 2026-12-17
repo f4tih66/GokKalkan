@@ -317,6 +317,23 @@ def test_uzun_kesintiden_sonra_onay_gerekir(paket):
     assert set(d[100:300]) == {pk.DOGRULANAMIYOR} and d[-1] == pk.GUVENLI
 
 
+def test_kesintide_sokulan_hiz_kaymasi_birikince_yakalanir(paket):
+    from dataclasses import replace
+
+    u, ek = yapay(6).kes(500), np.zeros(500)
+    kesik = set(range(60, 500, 60))
+    for k in kesik:
+        ek[k + 1 :] += 0.8  # her biri tek başına sınırın altında; konum da hızla tutarlı kayıyor
+    kayma = np.column_stack([np.cumsum(ek) * DT, np.zeros(500)])
+    v = replace(u, hiz=u.hiz + ek[:, None] * [1, 0], konum=u.konum + kayma)
+    assert pk.ALARM in _izle(paket, v, kesik)
+
+
+def test_uzun_kesintiden_sonra_buyuk_sicrama_alarm_calar(paket):
+    d = _izle(paket, yapay(5).kes(260), range(150, 190), kaydir=60.0)
+    assert d[189] == pk.DOGRULANAMIYOR and d[190] == pk.ALARM
+
+
 def test_hesaplanamayan_skor_guvenli_sayilmaz(paket, monkeypatch):
     monkeypatch.setattr(pk.Izleyici, "_skor", lambda self: float("nan"))
     assert pk.GUVENLI not in _izle(paket, yapay(5).kes(120))
