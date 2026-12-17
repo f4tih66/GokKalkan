@@ -71,16 +71,16 @@ def hiz_egrisi(cikti: Path) -> None:
 def ornek_ucus(cikti: Path) -> None:
     p = yukle(KOK / "models")
     u = ucus_yukle(sorted((KOK / "ornek").glob("*.npz"))[0])
-    v = uygula(u, Saldiri("tutarli", 90.0, 4.0, 8.0, 45.0, 0.6))
+    v = uygula(u, Saldiri("konum", 90.0, 0.5, 8.0, 45.0, 0.6))
     s, esik = p.skorlar(v)["hibrit"], p.karar.esik["hibrit"]
     k = dg.ilk_alarm(s, esik)
     fig, (a, b) = plt.subplots(2, 1, figsize=(8, 4.2), sharex=True)
     a.plot(v.t, np.hypot(*v.kayma.T), color=RENK["dl"], lw=2)
     a.set_ylabel("Sahte kayma (m)")
-    a.set_title("Örnek: gerçek uçuş kaydına eklenmiş, hızı da sahteleyen saldırı (4 m/s)")
+    a.set_title("Örnek: gerçek uçuş kaydına eklenmiş yavaş konum kaydırma (0,5 m/s)")
     b.plot(v.t, s, color=RENK["hibrit"], lw=1.5)
     b.axhline(esik, color=IKINCIL, lw=1, ls="--")
-    b.text(v.t[-1], esik, " eşik", va="center", color=IKINCIL)
+    b.text(0, esik + 0.05, "eşik", va="bottom", color=IKINCIL)
     b.set_ylabel("Hibrit skor")
     b.set_xlabel("Uçuş süresi (sn)")
     for ax in (a, b):

@@ -89,3 +89,20 @@ Kilitli test açılmadan önce, veri incelemesi ve geliştirme uçuşlarındaki 
   ölçülebilir bir artış sağlamadı.
 - **Hibrit ağırlıkları:** konum kanalında ML ve DL ortalaması, hız kanalında yalnızca ML.
 - **"Doğrulanamıyor" durumu** eklendi: veri kesintisi güvenli sayılmaz.
+
+Testler bir kez açıldıktan sonra:
+
+- Dış testte ML ve DL başarısız oldu. Simülasyon planlarının "tanı" yarısında üç kusur bulundu: gürültü kestirimi
+  uçuş başında sıfırdan başlıyordu, konum kanalı ilgisiz IMU özellikleriyle kendini bastırıyordu ve eğitimde ilk
+  30 saniyede başlayan saldırı yoktu. Üçü düzeltildi, modeller yeniden eğitildi.
+- İkinci testten sonra hiçbir ayar değiştirilmedi.
+
+### Ölçütlerin sonucu
+
+| Ölçüt | Sonuç |
+|---|---|
+| Bölmeler arası fark ölçülür | Tuttu: 0,942 ve 0,822 |
+| Ham özellikli taban çizgisinden ve "saat"ten yüksek AUROC | Karşılaştırılamadı: önerilen modeller farklı veride (gerçek uçuş) ve farklı etiketle ölçüldü |
+| Yanlış alarm en fazla %5 | Tuttu: kilitli testte hibrit %0,9 |
+| Gecikme raporlanır | Konum saldırısında hibrit: ortanca 7,2 sn, 90. yüzdelik 26,8 sn |
+| Testler geçer | 54 test |

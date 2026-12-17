@@ -369,12 +369,12 @@ def test_kesintide_kabul_edilen_hiz_farki_guvenli_kalamaz(paket, kesinti):
 
 
 def test_imu_da_yoksa_yalnizca_imkansiz_hareket_alarmdir(paket):
-    for sicrama, beklenen in ((3.0, pk.GUVENLI), (80.0, pk.ALARM)):
+    for sure, sicrama, beklenen in ((5, 1.0, pk.GUVENLI), (10, 3.0, pk.DOGRULANAMIYOR), (10, 80.0, pk.ALARM)):
         iz, u = pk.Izleyici(paket), yapay(5).kes(260)
         iz._skor = lambda: 0.0
         for k in range(260):
-            kesik = 150 <= k < 160
-            konum = u.konum[k] + (sicrama if k >= 160 else 0)
+            kesik = 150 <= k < 150 + sure
+            konum = u.konum[k] + (sicrama if k >= 150 + sure else 0)
             d = iz.ekle(u.t[k], konum, u.hiz[k], [np.nan] * 2 if kesik else u.dv_imu[k], not kesik)
         assert d == beklenen
 

@@ -29,7 +29,7 @@ EN_UZUN_BOSLUK_SN = 5.0  # daha uzun boşlukta IMU tahmini konumu doğrulamaya y
 EN_BUYUK_SAPMA_M = 6.0  # kısa boşlukların tekinde ya da toplamında izin verilen en büyük konum sapması
 EN_BUYUK_IVME = 10.0  # [m/s²] yatay
 HIZ_GURULTUSU = 0.4  # [m/s] bundan küçük hız farkı sensör gürültüsünden ayırt edilemez
-HIZ_PAYI = 0.05  # [m/s²] boşluk uzadıkça IMU hatası için tanınan pay
+HIZ_PAYI = 0.05  # [m/s²] boşluk uzadıkça IMU hatası için tanınan pay, en çok 0,3 m/s
 EN_BUYUK_HIZ_SAPMASI = 3.0  # [m/s] kısa boşluklardaki hız sapmalarının toplamı için sınır
 
 
@@ -115,10 +115,11 @@ class Izleyici:
                 np.hypot(*(konum - konum0 - hiz0 * sure)) > 3.0 + 0.5 * EN_BUYUK_IVME * sure**2
             ):
                 self._cal("GPS kesintiden sonra fiziksel olarak ulaşılamaz bir yerde ya da hızda döndü")
-            self.onay_gerekli |= sure > EN_UZUN_BOSLUK_SN
+            # Bu sürede fark edilmeden sınırdan fazla kaymış olabilirse konum dışarıdan onaylanmalı
+            self.onay_gerekli |= 0.5 * EN_BUYUK_IVME * sure**2 > EN_BUYUK_SAPMA_M
             return
         buyukluk = np.hypot(*hiz_sapma)
-        self._hiz_kaymasi += hiz_sapma * max(0.0, 1 - HIZ_PAYI * sure / max(buyukluk, 1e-9))
+        self._hiz_kaymasi += hiz_sapma * max(0.0, 1 - min(HIZ_PAYI * sure, 0.3) / max(buyukluk, 1e-9))
         if sure > EN_UZUN_BOSLUK_SN:
             # IMU hatası büyüdüğü için küçük sapma bir şey kanıtlamaz, ama büyük sapma hâlâ alarmdır
             self.onay_gerekli = True
